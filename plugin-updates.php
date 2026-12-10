@@ -69,6 +69,55 @@ function safeshield_pu_list( $refresh ) {
     return $out;
 }
 
+/** PHP's OPcache settings: with timestamp checks every N seconds, old code can run for N seconds after an update. */
+function safeshield_pu_opcache() {
+    if ( ! function_exists( 'opcache_get_status' ) || ! ini_get( 'opcache.enable' ) ) {
+        return array( 'enabled' => false );
+    }
+    return array(
+        'enabled'             => true,
+        'validate_timestamps' => (bool) ini_get( 'opcache.validate_timestamps' ),
+        'revalidate_freq'     => (int) ini_get( 'opcache.revalidate_freq' ),
+        'restrict_api'        => (string) ini_get( 'opcache.restrict_api' ),
+    );
+}
+
+/** Drops the cached code of every PHP file under a folder (only in this PHP process). */
+function safeshield_pu_invalidate( $dir ) {
+    if ( ! function_exists( 'opcache_invalidate' ) || ! is_dir( $dir ) ) {
+        return 0;
+    }
+    $count = 0;
+    $files = new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $dir, FilesystemIterator::SKIP_DOTS ) );
+    foreach ( $files as $file ) {
+        if ( 'php' === strtolower( $file->getExtension() ) && @opcache_invalidate( $file->getPathname(), true ) ) { // phpcs:ignore
+            $count++;
+        }
+    }
+    return $count;
+}
+
+/**
+ * Checks the home page after a change, giving other PHP processes time to notice the new
+ * files: retries until it works or the OPcache revalidation window (max 70 s) has passed.
+ */
+function safeshield_pu_health_after_change() {
+    $op    = safeshield_pu_opcache();
+    $limit = ( $op['enabled'] && $op['validate_timestamps'] ) ? min( 70, max( 6, $op['revalidate_freq'] + 6 ) ) : 10;
+    $start = time();
+    $tries = array();
+    do {
+        $health  = safeshield_pu_health();
+        $tries[] = $health['detail'];
+        if ( $health['ok'] ) {
+            break;
+        }
+        sleep( 3 );
+    } while ( time() - $start < $limit );
+    $health['tries'] = $tries;
+    return $health;
+}
+
 /** Loads the home page and tells whether it is broken. */
 function safeshield_pu_health() {
     $url      = add_query_arg( 'safeshield_check', wp_generate_password( 8, false ), home_url( '/' ) );
@@ -94,6 +143,7 @@ add_action( 'rest_api_init', function () {
                 return rest_ensure_response( array(
                     'wordpress' => get_bloginfo( 'version' ),
                     'php'       => PHP_VERSION,
+                    'opcache'   => safeshield_pu_opcache(),
                     'updates'   => safeshield_pu_list( (bool) $request['refresh'] ),
                 ) );
             },
@@ -163,17 +213,20 @@ add_action( 'rest_api_init', function () {
                 $result = ( new Plugin_Upgrader( $skin ) )->upgrade( $file );
                 remove_filter( 'wp_doing_cron', '__return_true' );
                 wp_clean_plugins_cache();
+                safeshield_pu_invalidate( $source );
+                @set_time_limit( 180 ); // phpcs:ignore
 
                 $data    = get_plugin_data( WP_PLUGIN_DIR . '/' . $file, false, false );
-                $health  = safeshield_pu_health();
+                $health  = safeshield_pu_health_after_change();
                 $restore = null;
                 if ( is_wp_error( $result ) || ! $result || ! $health['ok'] ) {
                     $wp_filesystem->delete( $source, true );
                     wp_mkdir_p( $source );
                     $back    = copy_dir( $backup, $source );
+                    safeshield_pu_invalidate( $source );
                     $restore = array(
                         'restored' => ! is_wp_error( $back ),
-                        'health'   => safeshield_pu_health(),
+                        'health'   => safeshield_pu_health_after_change(),
                     );
                     $data = get_plugin_data( WP_PLUGIN_DIR . '/' . $file, false, false );
                 }
