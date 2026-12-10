@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: Safeshield
- * Description: Exposes Elementor metadata, selected settings, and guarded maintenance actions through the authenticated WordPress REST API. Formerly "Eurofoam Elementor REST Bridge".
- * Version: 2.22.1
+ * Description: Companion plugin for the WordPress MCP: guarded REST endpoints for SEO, schema, page builders, translations, security scans and maintenance. Updates itself from GitHub releases.
+ * Version: 2.22.2
  * Update URI: https://github.com/ingmato/safeshield
  * Author: Safeshield
  */
