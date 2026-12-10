@@ -166,7 +166,30 @@ add_action( 'rest_api_init', function () {
                 wp_update_plugins();
             }
             $current = safeshield_current_version();
+            // What WordPress itself holds: the Plugins page and auto-updates read only this.
+            $wp_cache = get_site_transient( 'update_plugins' );
+            $wp_entry = null;
+            if ( is_object( $wp_cache ) ) {
+                $in_response = isset( $wp_cache->response[ SAFESHIELD_PLUGIN_BASENAME ] );
+                $item        = $in_response ? $wp_cache->response[ SAFESHIELD_PLUGIN_BASENAME ] : ( isset( $wp_cache->no_update[ SAFESHIELD_PLUGIN_BASENAME ] ) ? $wp_cache->no_update[ SAFESHIELD_PLUGIN_BASENAME ] : null );
+                $wp_entry    = array(
+                    'listed_as'    => $in_response ? 'update' : ( $item ? 'no_update' : 'missing' ),
+                    'new_version'  => ( $item && isset( $item->new_version ) ) ? $item->new_version : null,
+                    'package'      => ( $item && ! empty( $item->package ) ) ? $item->package : null,
+                    'last_checked' => isset( $wp_cache->last_checked ) ? gmdate( 'c', (int) $wp_cache->last_checked ) : null,
+                );
+            }
+            $hooked = array();
+            global $wp_filter;
+            if ( isset( $wp_filter['pre_set_site_transient_update_plugins'] ) ) {
+                foreach ( $wp_filter['pre_set_site_transient_update_plugins']->callbacks as $priority => $callbacks ) {
+                    $hooked[] = $priority . ':' . count( $callbacks );
+                }
+            }
             return rest_ensure_response( array(
+                'wp_update_cache'  => $wp_entry,
+                'transient_hooks'  => $hooked,
+                'can_update'       => current_user_can( 'update_plugins' ) && ! ( defined( 'DISALLOW_FILE_MODS' ) && DISALLOW_FILE_MODS ),
                 'repo'             => SAFESHIELD_UPDATE_REPO,
                 'installed'        => $current,
                 'latest'           => isset( $release['version'] ) ? $release['version'] : null,
