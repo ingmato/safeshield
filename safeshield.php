@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Safeshield
  * Description: Exposes Elementor metadata, selected settings, and guarded maintenance actions through the authenticated WordPress REST API. Formerly "Eurofoam Elementor REST Bridge".
- * Version: 2.21.0
+ * Version: 2.22.0
  * Update URI: https://github.com/ingmato/safeshield
  * Author: Safeshield
  */
@@ -1295,4 +1295,5 @@ require_once __DIR__ . "/pys-session.php";
 require_once __DIR__ . "/security-scan.php";
 require_once __DIR__ . "/updater.php";
 require_once __DIR__ . "/user-privacy.php";
+require_once __DIR__ . "/aioseo-visibility.php";
 require_once __DIR__ . "/yith-cookies.php";

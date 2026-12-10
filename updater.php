@@ -182,4 +182,46 @@ add_action( 'rest_api_init', function () {
             'refresh' => array( 'type' => 'boolean', 'default' => false ),
         ),
     ) );
+
+    // REST: install the latest release now instead of waiting for WordPress' background run.
+    register_rest_route( 'safeshield/v1', '/update-now', array(
+        'methods'             => 'POST',
+        'callback'            => function () {
+            $before  = safeshield_current_version();
+            $release = safeshield_latest_release( true );
+            if ( empty( $release ) || ! version_compare( $release['version'], $before, '>' ) ) {
+                return rest_ensure_response( array( 'updated' => false, 'installed' => $before, 'latest' => isset( $release['version'] ) ? $release['version'] : null ) );
+            }
+            delete_site_transient( 'update_plugins' );
+            wp_update_plugins();
+            require_once ABSPATH . 'wp-admin/includes/file.php';
+            require_once ABSPATH . 'wp-admin/includes/misc.php';
+            require_once ABSPATH . 'wp-admin/includes/plugin.php';
+            require_once ABSPATH . 'wp-admin/includes/class-wp-upgrader.php';
+            $was_active = is_plugin_active( SAFESHIELD_PLUGIN_BASENAME );
+            $skin       = new Automatic_Upgrader_Skin();
+            $result     = ( new Plugin_Upgrader( $skin ) )->upgrade( SAFESHIELD_PLUGIN_BASENAME );
+            // Plugin_Upgrader deactivates an active plugin outside cron. Re-add it to the active
+            // list directly: activate_plugin() would load the new files next to the old ones.
+            if ( $was_active && ! is_plugin_active( SAFESHIELD_PLUGIN_BASENAME ) ) {
+                $active   = (array) get_option( 'active_plugins', array() );
+                $active[] = SAFESHIELD_PLUGIN_BASENAME;
+                update_option( 'active_plugins', array_values( array_unique( $active ) ) );
+            }
+            if ( is_wp_error( $result ) || ! $result ) {
+                $messages = $skin->get_upgrade_messages();
+                return new WP_Error( 'safeshield_update_failed', is_wp_error( $result ) ? $result->get_error_message() : implode( ' | ', $messages ), array( 'status' => 500 ) );
+            }
+            $data = get_plugin_data( WP_PLUGIN_DIR . '/' . SAFESHIELD_PLUGIN_BASENAME, false, false );
+            return rest_ensure_response( array(
+                'updated'   => true,
+                'from'      => $before,
+                'installed' => isset( $data['Version'] ) ? $data['Version'] : null,
+                'active'    => is_plugin_active( SAFESHIELD_PLUGIN_BASENAME ),
+            ) );
+        },
+        'permission_callback' => function () {
+            return current_user_can( 'update_plugins' );
+        },
+    ) );
 } );
