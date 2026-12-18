@@ -3,7 +3,7 @@
  * Read-only security scan for incident response.
  *
  * GET safeshield/v1/security/scan?part=...
- *   roots   – scannable roots (plugins, themes, mu-plugins, drop-ins, uploads) with PHP file counts.
+ *   roots   – scannable roots (plugins, themes, mu-plugins, drop-ins, uploads, other wp-content and root folders) with PHP file counts.
  *   files   – malware signatures in one root (root=<label>), plus PHP files modified since `since` (Y-m-d).
  *   uploads – every executable-looking file under wp-content/uploads.
  *   core    – WordPress core files compared with the official checksums; unknown PHP files in core dirs.
@@ -23,7 +23,8 @@ function safeshield_sec_signatures() {
         'exec_input'     => array( 'high', '/\b(?:eval|assert|system|exec|shell_exec|passthru|popen|proc_open|create_function)\s*\(\s*(?:stripslashes\s*\(\s*)?(?:@\s*)?\$_(?:GET|POST|REQUEST|COOKIE|SERVER|FILES)\b/i' ),
         'call_input'     => array( 'high', '/\$_(?:GET|POST|REQUEST|COOKIE)\s*\[[^\]]{1,40}\]\s*\(/' ),
         'write_input'    => array( 'high', '/\b(?:file_put_contents|fwrite)\s*\([^;]{0,120}\$_(?:GET|POST|REQUEST|COOKIE)\b/i' ),
-        'shell_marker'   => array( 'high', '/FilesMan|b374k|r57shell|c99shell|IndoXploit|Alfa-?Shell|WSO \d|Mini Shell|haxor|Uname:|0x1999/i' ),
+        'shell_marker'   => array( 'high', '/FilesMan|b374k|r57shell|c99shell|IndoXploit|Alfa-?Shell|WSO \d|Mini Shell|haxor|Uname:|0x1999|tinyfilemanager|Tiny File Manager|FM_SESSION_ID/i' ),
+        'temp_include'   => array( 'high', '/\btempnam\s*\([\s\S]{0,800}?\b(?:include|require)(?:_once)?\b/i' ),
         'preg_e'         => array( 'high', '/preg_replace\s*\(\s*([\'"])\/[^\'"]*\/[a-df-z]*e[a-z]*\1/i' ),
         'include_media'  => array( 'high', '/\b(?:include|require)(?:_once)?\s*\(?\s*[\'"][^\'"]+\.(?:ico|png|jpe?g|gif|txt|log|bak)[\'"]/i' ),
         'make_admin'     => array( 'high', '/->\s*set_role\s*\(\s*[\'"]administrator[\'"]|[\'"]role[\'"]\s*=>\s*[\'"]administrator[\'"]/i' ),
@@ -62,11 +63,34 @@ function safeshield_sec_roots() {
     if ( is_dir( WPMU_PLUGIN_DIR ) ) {
         $roots['mu-plugins'] = WPMU_PLUGIN_DIR;
     }
+    // Loose PHP files next to the theme folders are never part of a theme.
+    foreach ( (array) glob( get_theme_root() . '/*.php' ) as $file ) {
+        if ( 'index.php' !== basename( $file ) ) {
+            $roots[ 'unlisted-theme-file:' . basename( $file ) ] = $file;
+        }
+    }
     foreach ( (array) glob( WP_CONTENT_DIR . '/*.php' ) as $file ) {
         $roots[ 'wp-content:' . basename( $file ) ] = $file;
     }
     $uploads = wp_get_upload_dir();
     $roots['uploads'] = $uploads['basedir'];
+    // Other folders in wp-content (cache, languages, upgrade, ...) and in the site root
+    // are not covered above or by the core check, and attackers drop files there.
+    $known = array_map(
+        'wp_normalize_path',
+        array( WP_PLUGIN_DIR, get_theme_root(), WPMU_PLUGIN_DIR, $uploads['basedir'], WP_CONTENT_DIR . '/safeshield-rollback' )
+    );
+    foreach ( array_merge( (array) glob( WP_CONTENT_DIR . '/*', GLOB_ONLYDIR ), (array) glob( WP_CONTENT_DIR . '/.[!.]*', GLOB_ONLYDIR ) ) as $dir ) {
+        if ( ! in_array( wp_normalize_path( $dir ), $known, true ) ) {
+            $roots[ 'wp-content-dir:' . basename( $dir ) ] = $dir;
+        }
+    }
+    $core_dirs = array( 'wp-admin', 'wp-includes', basename( WP_CONTENT_DIR ) );
+    foreach ( array_merge( (array) glob( ABSPATH . '*', GLOB_ONLYDIR ), (array) glob( ABSPATH . '.[!.]*', GLOB_ONLYDIR ) ) as $dir ) {
+        if ( ! in_array( basename( $dir ), $core_dirs, true ) ) {
+            $roots[ 'root-dir:' . basename( $dir ) ] = $dir;
+        }
+    }
     return $roots;
 }
 
