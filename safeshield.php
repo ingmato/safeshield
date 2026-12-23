@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Safeshield
  * Description: Companion plugin for the WordPress MCP: guarded REST endpoints for SEO, schema, page builders, translations, security scans and maintenance. Updates itself from GitHub releases.
- * Version: 2.27.0
+ * Version: 2.28.0
  * Update URI: https://github.com/ingmato/safeshield
  * Author: Safeshield
  */
@@ -1293,6 +1293,7 @@ require_once __DIR__ . "/readabler.php";
 require_once __DIR__ . "/diagnostics.php";
 require_once __DIR__ . "/pys-session.php";
 require_once __DIR__ . "/security-scan.php";
+require_once __DIR__ . "/option-cleanup.php";
 require_once __DIR__ . "/updater.php";
 require_once __DIR__ . "/user-privacy.php";
 require_once __DIR__ . "/aioseo-visibility.php";
