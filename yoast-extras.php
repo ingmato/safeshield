@@ -1,9 +1,10 @@
 <?php
 /**
  * Yoast SEO settings that Yoast keeps out of the REST API:
- * - safeshield/v1/term-seo/{taxonomy}/{id}: SEO title and meta description of a category or tag.
+ * - safeshield/v1/term-seo/{taxonomy}/{id}: SEO title and meta description of a term of any
+ *   public taxonomy. Since 2.29.0 it also works with All in One SEO (see aioseo-terms.php).
  * - safeshield/v1/llms-txt: page selection for Yoast's llms.txt (wpseo_llmstxt option).
- * Both require manage_options and Yoast SEO.
+ * Both require manage_options; llms-txt requires Yoast SEO.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -15,15 +16,28 @@ function safeshield_yoast_error( $message, $status = 400 ) {
 }
 
 function safeshield_term_seo_route( $request ) {
-    if ( ! class_exists( 'WPSEO_Taxonomy_Meta' ) ) {
-        return safeshield_yoast_error( 'Yoast SEO is not active.', 409 );
+    $yoast = class_exists( 'WPSEO_Taxonomy_Meta' );
+    if ( ! $yoast && ! safeshield_seo_aioseo_active() ) {
+        return safeshield_yoast_error( 'Neither Yoast SEO nor All in One SEO is active.', 409 );
     }
     $taxonomy = $request['taxonomy'];
+    if ( ! taxonomy_exists( $taxonomy ) || ! is_taxonomy_viewable( $taxonomy ) ) {
+        return safeshield_yoast_error( 'Not a public taxonomy.', 404 );
+    }
     $term     = get_term( (int) $request['id'], $taxonomy );
     if ( ! $term || is_wp_error( $term ) ) {
         return safeshield_yoast_error( 'Term not found.', 404 );
     }
-    $read = function () use ( $term, $taxonomy ) {
+    $read = function () use ( $term, $taxonomy, $yoast ) {
+        if ( ! $yoast ) {
+            return array(
+                'id'         => $term->term_id,
+                'taxonomy'   => $taxonomy,
+                'name'       => $term->name,
+                'link'       => get_term_link( $term ),
+                'seo_plugin' => 'aioseo',
+            ) + safeshield_aioseo_term_read( $term->term_id );
+        }
         return array(
             'id'               => $term->term_id,
             'taxonomy'         => $taxonomy,
@@ -41,6 +55,10 @@ function safeshield_term_seo_route( $request ) {
     $unknown = array_diff( array_keys( $body ), array( 'seo_title', 'meta_description' ) );
     if ( $unknown || ! $body ) {
         return safeshield_yoast_error( 'Send seo_title and/or meta_description.' );
+    }
+    if ( ! $yoast ) {
+        safeshield_aioseo_term_write( $term->term_id, array_map( 'sanitize_text_field', array_map( 'strval', $body ) ) );
+        return rest_ensure_response( $read() + array( 'saved' => true ) );
     }
     $values = array();
     if ( isset( $body['seo_title'] ) ) {
@@ -136,7 +154,7 @@ add_action( 'rest_api_init', function () {
     $admin = function () {
         return current_user_can( 'manage_options' );
     };
-    register_rest_route( 'safeshield/v1', '/term-seo/(?P<taxonomy>category|post_tag)/(?P<id>\d+)', array(
+    register_rest_route( 'safeshield/v1', '/term-seo/(?P<taxonomy>[a-z0-9_-]+)/(?P<id>\d+)', array(
         'methods'             => array( 'GET', 'POST' ),
         'callback'            => 'safeshield_term_seo_route',
         'permission_callback' => $admin,

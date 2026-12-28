@@ -30,6 +30,7 @@ function safeshield_frontend_settings() {
         'pys_session_guard' => ! empty( $value['pys_session_guard'] ),
         'yith_cookie_guard' => ! empty( $value['yith_cookie_guard'] ),
         'hide_tax_note_abroad' => ! empty( $value['hide_tax_note_abroad'] ),
+        'missing_h1' => ! empty( $value['missing_h1'] ),
     );
 }
 
@@ -181,6 +182,12 @@ add_action( 'template_redirect', function () {
     if ( $settings['strip_project_details'] && is_singular( 'ohio_portfolio' ) ) {
         ob_start( 'safeshield_strip_project_section_filter' );
     }
+    if ( $settings['missing_h1'] ) {
+        $context = safeshield_heading_context();
+        ob_start( function ( $html ) use ( $context ) {
+            return safeshield_missing_h1_filter( $html, $context );
+        } );
+    }
 }, 0 );
 
 /**
@@ -250,13 +257,13 @@ function safeshield_frontend_route( $request ) {
     }
     $body    = $request->get_json_params();
     $body    = is_array( $body ) ? $body : array();
-    $unknown = array_diff( array_keys( $body ), array( 'security_headers', 'lazy_images', 'readable_counters', 'zoomable_viewport', 'strip_project_details', 'pys_session_guard', 'yith_cookie_guard', 'hide_tax_note_abroad', 'dry_run' ) );
+    $unknown = array_diff( array_keys( $body ), array( 'security_headers', 'lazy_images', 'readable_counters', 'zoomable_viewport', 'strip_project_details', 'pys_session_guard', 'yith_cookie_guard', 'hide_tax_note_abroad', 'missing_h1', 'dry_run' ) );
     if ( $unknown ) {
         return new WP_Error( 'safeshield_frontend', 'Unknown fields: ' . implode( ', ', $unknown ), array( 'status' => 400 ) );
     }
     $current = safeshield_frontend_settings();
     $next    = $current;
-    foreach ( array( 'security_headers', 'lazy_images', 'readable_counters', 'zoomable_viewport', 'strip_project_details', 'pys_session_guard', 'yith_cookie_guard', 'hide_tax_note_abroad' ) as $key ) {
+    foreach ( array( 'security_headers', 'lazy_images', 'readable_counters', 'zoomable_viewport', 'strip_project_details', 'pys_session_guard', 'yith_cookie_guard', 'hide_tax_note_abroad', 'missing_h1' ) as $key ) {
         if ( array_key_exists( $key, $body ) ) {
             if ( ! is_bool( $body[ $key ] ) ) {
                 return new WP_Error( 'safeshield_frontend', $key . ' must be true or false.', array( 'status' => 400 ) );
